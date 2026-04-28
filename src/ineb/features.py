@@ -1,5 +1,5 @@
 """
-Feature extraction module for INERB drunk/sober detection.
+Feature extraction module for INEB drunk/sober detection.
 
 This module uses Mediapipe face mesh to extract facial landmarks and compute
 various features used for drunk/sober classification.
@@ -169,3 +169,62 @@ def extract_features_with_details(img: np.ndarray) -> Optional[dict]:
     
     feature_names = get_feature_names()
     return dict(zip(feature_names, features))
+
+
+def visualize_landmarks(img: np.ndarray, landmarks: List[Any]) -> np.ndarray:
+    """
+    Visualize facial landmarks on the image.
+    
+    Args:
+        img: Input image in BGR format.
+        landmarks: List of facial landmarks from Mediapipe.
+        
+    Returns:
+        Image with drawn landmarks.
+    """
+    if img is None or landmarks is None:
+        return img
+    
+    h, w = img.shape[:2]
+    
+    # Create a copy to draw on
+    vis_img = img.copy()
+    
+    # Draw key facial points
+    # Key indices for important facial features
+    key_indices = [33, 133, 159, 153, 144, 158,  # Left eye
+                    362, 263, 386, 374, 380, 384,  # Right eye
+                    61, 291, 13, 14,  # Mouth
+                    234, 454,  # Cheeks
+                    10, 338, 297, 332,  # Nose
+                    70, 90, 180, 85, 315]  # Eyebrows
+    
+    for idx in key_indices:
+        if idx < len(landmarks):
+            x = int(landmarks[idx].x * w)
+            y = int(landmarks[idx].y * h)
+            cv2.circle(vis_img, (x, y), 2, (0, 255, 0), -1)
+    
+    # Draw eye contours
+    # Left eye
+    left_eye_indices = [33, 160, 158, 133, 153, 144]
+    left_eye_points = [(int(landmarks[i].x * w), int(landmarks[i].y * h)) 
+                       for i in left_eye_indices if i < len(landmarks)]
+    if len(left_eye_points) >= 3:
+        cv2.polylines(vis_img, [np.array(left_eye_points)], True, (0, 255, 255), 1)
+    
+    # Right eye
+    right_eye_indices = [362, 387, 384, 263, 373, 380]
+    right_eye_points = [(int(landmarks[i].x * w), int(landmarks[i].y * h)) 
+                        for i in right_eye_indices if i < len(landmarks)]
+    if len(right_eye_points) >= 3:
+        cv2.polylines(vis_img, [np.array(right_eye_points)], True, (0, 255, 255), 1)
+    
+    # Draw mouth contour
+    mouth_indices = [61, 84, 17, 314, 405, 320, 307, 375, 321, 291, 13, 14]
+    mouth_points = [(int(landmarks[i].x * w), int(landmarks[i].y * h)) 
+                   for i in mouth_indices if i < len(landmarks)]
+    if len(mouth_points) >= 3:
+        cv2.polylines(vis_img, [np.array(mouth_points)], True, (255, 0, 255), 1)
+    
+    return vis_img

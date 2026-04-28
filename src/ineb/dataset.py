@@ -1,5 +1,5 @@
 """
-Dataset handling module for INERB drunk/sober detection.
+Dataset handling module for INEB drunk/sober detection.
 
 This module handles loading, preprocessing, and exporting of training data.
 """

@@ -1,10 +1,10 @@
-# INERB - Drunk/Sober Detection
+# INEB - Drunk/Sober Detection
 
 A professional machine learning application that detects whether a person is drunk or sober based on facial features extracted using Mediapipe.
 
 ## Project Overview
 
-INERB (INERB is Not Evidence-based Research) uses computer vision and machine learning to analyze facial characteristics and determine if someone has been drinking. The system extracts 5 key facial features and uses a Random Forest classifier for prediction.
+INEB (INEB is Not Evidence-based Research) uses computer vision and machine learning to analyze facial characteristics and determine if someone has been drinking. The system extracts 5 key facial features and uses a Random Forest classifier for prediction.
 
 ## Features
 
