@@ -409,7 +409,7 @@ def extract_features_with_details(
 
 def visualize_landmarks(img: np.ndarray, landmarks: List[Any]) -> np.ndarray:
     """
-    Visualize facial landmarks on the image.
+    Draw a visible face-mesh overlay and facial-feature contours.
 
     Args:
         img: Input image in BGR format.
@@ -426,8 +426,35 @@ def visualize_landmarks(img: np.ndarray, landmarks: List[Any]) -> np.ndarray:
     # Create a copy to draw on
     vis_img = img.copy()
 
-    # Draw key facial points
-    # Key indices for important facial features
+    points = np.array(
+        [(int(point.x * w), int(point.y * h)) for point in landmarks],
+        dtype=np.int32,
+    )
+    mesh_connections = mp.solutions.face_mesh.FACEMESH_TESSELATION
+    contour_connections = mp.solutions.face_mesh.FACEMESH_CONTOURS
+
+    for start, end in mesh_connections:
+        if start < len(points) and end < len(points):
+            cv2.line(
+                vis_img,
+                tuple(points[start]),
+                tuple(points[end]),
+                (0, 255, 255),
+                1,
+                cv2.LINE_AA,
+            )
+
+    for start, end in contour_connections:
+        if start < len(points) and end < len(points):
+            cv2.line(
+                vis_img,
+                tuple(points[start]),
+                tuple(points[end]),
+                (255, 0, 255),
+                2,
+                cv2.LINE_AA,
+            )
+
     key_indices = [33, 133, 159, 153, 144, 158,  # Left eye
                     362, 263, 386, 374, 380, 384,  # Right eye
                     61, 291, 13, 14,  # Mouth
@@ -437,9 +464,7 @@ def visualize_landmarks(img: np.ndarray, landmarks: List[Any]) -> np.ndarray:
 
     for idx in key_indices:
         if idx < len(landmarks):
-            x = int(landmarks[idx].x * w)
-            y = int(landmarks[idx].y * h)
-            cv2.circle(vis_img, (x, y), 2, (0, 255, 0), -1)
+            cv2.circle(vis_img, tuple(points[idx]), 3, (0, 255, 0), -1, cv2.LINE_AA)
 
     # Draw eye contours
     # Left eye
@@ -447,20 +472,41 @@ def visualize_landmarks(img: np.ndarray, landmarks: List[Any]) -> np.ndarray:
     left_eye_points = [(int(landmarks[i].x * w), int(landmarks[i].y * h))
                        for i in left_eye_indices if i < len(landmarks)]
     if len(left_eye_points) >= 3:
-        cv2.polylines(vis_img, [np.array(left_eye_points)], True, (0, 255, 255), 1)
+        cv2.polylines(
+            vis_img,
+            [np.array(left_eye_points)],
+            True,
+            (0, 128, 255),
+            2,
+            cv2.LINE_AA,
+        )
 
     # Right eye
     right_eye_indices = [362, 387, 384, 263, 373, 380]
     right_eye_points = [(int(landmarks[i].x * w), int(landmarks[i].y * h))
                         for i in right_eye_indices if i < len(landmarks)]
     if len(right_eye_points) >= 3:
-        cv2.polylines(vis_img, [np.array(right_eye_points)], True, (0, 255, 255), 1)
+        cv2.polylines(
+            vis_img,
+            [np.array(right_eye_points)],
+            True,
+            (0, 128, 255),
+            2,
+            cv2.LINE_AA,
+        )
 
     # Draw mouth contour
     mouth_indices = [61, 84, 17, 314, 405, 320, 307, 375, 321, 291, 13, 14]
     mouth_points = [(int(landmarks[i].x * w), int(landmarks[i].y * h))
                    for i in mouth_indices if i < len(landmarks)]
     if len(mouth_points) >= 3:
-        cv2.polylines(vis_img, [np.array(mouth_points)], True, (255, 0, 255), 1)
+        cv2.polylines(
+            vis_img,
+            [np.array(mouth_points)],
+            True,
+            (0, 128, 255),
+            2,
+            cv2.LINE_AA,
+        )
 
     return vis_img

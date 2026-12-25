@@ -68,7 +68,7 @@ inerb/
 - Python 3.11 or 3.12 (required by the supported MediaPipe Face Mesh API)
 - pip package manager
 
-The Streamlit and MediaPipe versions are pinned together for compatibility with MediaPipe's legacy Face Mesh API and protobuf.
+The Streamlit and MediaPipe versions are pinned together for compatibility with MediaPipe's legacy Face Mesh API and protobuf. Starlette is constrained below 1.0 because newer Starlette versions can prevent Streamlit 1.60 from serving JPEG media responses.
 
 ### Install Dependencies
 
@@ -198,7 +198,7 @@ It reports face-feature extraction latency and model-only inference latency for 
 
 ### Verified local results
 
-Verified with Python 3.11.16, MediaPipe 0.10.21, scikit-learn 1.9.1, and Streamlit 1.60.0. All **17 tests passed**. The app loaded the model, accepted a face image, displayed all 10 feature values, and processed the two-image comparison flow. The `/` page and Streamlit health endpoint both returned HTTP 200.
+Verified with Python 3.11.16, MediaPipe 0.10.21, scikit-learn 1.9.1, Streamlit 1.60.0, and Starlette 0.52.1. All **17 tests passed**. Browser verification confirmed the original and face-mesh overlay images load in both the single-image and two-image flows; all four images loaded with nonzero dimensions. The app displayed all 10 feature values, processed the comparison flow, and returned HTTP 200 from the `/` page and Streamlit health endpoint.
 
 Benchmark timing from `python scripts/benchmark.py` on this machine:
 

@@ -19,3 +19,6 @@ def test_streamlit_app_loads_and_processes_face_upload():
     assert not app.exception
     assert not app.error
     assert len(app.metric) == 10
+    assert len(app.image) == 2
+    assert app.image[0].captions == ["Image 1 uploaded face image."]
+    assert "yellow mesh lines" in app.image[1].captions[0]

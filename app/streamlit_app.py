@@ -341,12 +341,24 @@ def display_prediction_result(result):
         st.caption(f"{probabilities[label]:.1%}")
 
 
-def display_prediction_card(result, features_data, image, title="Image"):
+def display_face_images(image, landmarks, title):
     image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    st.image(image_rgb, width="stretch", caption=f"{title} uploaded face image.")
+    if landmarks:
+        overlay = visualize_landmarks(image.copy(), landmarks)
+        overlay_rgb = cv2.cvtColor(overlay, cv2.COLOR_BGR2RGB)
+        st.image(
+            overlay_rgb,
+            width="stretch",
+            caption=f"{title} face mesh overlay: yellow mesh lines and magenta feature contours.",
+        )
+
+
+def display_prediction_card(result, features_data, image, landmarks, title="Image"):
     col1, col2 = st.columns([1, 1])
     with col1:
         st.markdown(f'<div class="glass-card"><h3 style="margin:0; color:white !important;">{title}</h3></div>', unsafe_allow_html=True)
-        st.image(image_rgb, width="stretch", caption=f"{title} uploaded face image.")
+        display_face_images(image, landmarks, title)
     with col2:
         st.markdown(f'<div class="glass-card"><h3 style="margin:0; color:white !important;">Prediction Results</h3></div>', unsafe_allow_html=True)
         display_prediction_result(result)
@@ -357,24 +369,11 @@ def display_prediction_card(result, features_data, image, title="Image"):
 
 
 def display_comparison_card(result, image, landmarks, title):
-    image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
     st.markdown(
         f'<div class="glass-card"><h3 style="margin:0;">{title}</h3></div>',
         unsafe_allow_html=True,
     )
-    st.image(image_rgb, width="stretch", caption=f"{title} uploaded face.")
-    if landmarks:
-        visualized = visualize_landmarks(image.copy(), landmarks)
-        visualized_rgb = cv2.cvtColor(visualized, cv2.COLOR_BGR2RGB)
-        st.markdown(
-            '<div class="glass-card"><h4 style="margin:0;">Facial Landmarks</h4></div>',
-            unsafe_allow_html=True,
-        )
-        st.image(
-            visualized_rgb,
-            width="stretch",
-            caption=f"Detected facial landmarks over {title}.",
-        )
+    display_face_images(image, landmarks, title)
     display_prediction_result(result)
 
 
@@ -619,7 +618,13 @@ def main():
                     )
             else:
                 for title, r in results:
-                    display_prediction_card(r["result"], r["features"], r["image"], title)
+                    display_prediction_card(
+                        r["result"],
+                        r["features"],
+                        r["image"],
+                        r["landmarks"],
+                        title,
+                    )
             
             st.markdown("---")
             
