@@ -5,13 +5,9 @@ Tests for INERB feature extraction module.
 import pytest
 import numpy as np
 import cv2
-import sys
-import os
+from types import SimpleNamespace
 
-# Add src to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-
-from inerb import features
+from ineb import features
 
 
 class TestFeatureExtraction:
@@ -20,33 +16,42 @@ class TestFeatureExtraction:
     def test_get_feature_names(self):
         """Test that feature names are returned correctly."""
         names = features.get_feature_names()
-        assert len(names) == 5
+        assert len(names) == 10
         assert "eye_aspect_ratio" in names
         assert "cheek_redness" in names
         assert "mouth_opening" in names
         assert "eye_circularity" in names
         assert "lip_line_curvature" in names
+        assert "facial_symmetry_score" in names
+        assert "sclera_redness_score" in names
+        assert "glossiness_score" in names
+        assert "cheek_puffiness_score" in names
+        assert "eye_opening_score" in names
     
-    def test_extract_features_returns_list(self):
-        """Test that extract_features returns a list of correct length."""
+    def test_extract_features_returns_none_when_no_face(self, monkeypatch):
+        """Test that extraction reports no face without raising."""
         # Create a dummy image (black 640x480)
         img = np.zeros((480, 640, 3), dtype=np.uint8)
+        monkeypatch.setattr(features, "_face_mesh", SimpleNamespace(
+            process=lambda image: SimpleNamespace(multi_face_landmarks=None)
+        ))
         
         # Should return None since no face is present
         result = features.extract_features(img)
-        assert result is None or isinstance(result, list)
+        assert result is None
     
-    def test_eye_aspect_ratio_no_landmarks(self):
-        """Test eye_aspect_ratio with no landmarks returns 0."""
+    def test_eye_aspect_ratio_zero_eye_width(self):
+        """Test eye_aspect_ratio avoids division by zero for collapsed landmarks."""
         img = np.zeros((480, 640, 3), dtype=np.uint8)
-        
-        # Empty landmarks list should not cause crash
-        # This tests the function handles edge cases
-        try:
-            result = features.eye_aspect_ratio([], img)
-            assert isinstance(result, (int, float))
-        except:
-            pass  # Expected to fail with empty list
+        landmarks = [SimpleNamespace(x=0.25, y=0.25) for _ in range(468)]
+        assert features.eye_aspect_ratio(landmarks, img) == 0.0
+
+    def test_get_face_mesh_reports_unsupported_api(self, monkeypatch):
+        monkeypatch.setattr(features, "_face_mesh", None)
+        monkeypatch.setattr(features, "mp", SimpleNamespace())
+
+        with pytest.raises(RuntimeError, match="MediaPipe 0.10.21"):
+            features._get_face_mesh()
     
     def test_cheek_redness_returns_float(self):
         """Test cheek_redness returns a float between 0 and 1."""
@@ -64,9 +69,12 @@ class TestFeatureExtraction:
         result = features.mouth_opening(None, img)
         assert result == 0
     
-    def test_extract_features_with_details(self):
+    def test_extract_features_with_details(self, monkeypatch):
         """Test extract_features_with_details returns correct format."""
         img = np.zeros((480, 640, 3), dtype=np.uint8)
+        monkeypatch.setattr(features, "_face_mesh", SimpleNamespace(
+            process=lambda image: SimpleNamespace(multi_face_landmarks=None)
+        ))
         
         result = features.extract_features_with_details(img)
         
@@ -80,11 +88,11 @@ class TestModel:
     
     def test_detection_model_init(self):
         """Test DetectionModel initialization."""
-        from inerb.model import DetectionModel
+        from ineb.model import DetectionModel
         
         detector = DetectionModel()
         assert detector.feature_names is not None
-        assert len(detector.feature_names) == 5
+        assert len(detector.feature_names) == 10
 
 
 class TestDataset:
@@ -92,37 +100,34 @@ class TestDataset:
     
     def test_load_dataset_returns_tuples(self):
         """Test load_dataset returns correct tuple format."""
-        from inerb import dataset
+        from ineb import dataset
         
-        # Should fail gracefully with empty directories
-        try:
-            X, y = dataset.load_dataset("nonexistent_dir")
-        except ValueError:
-            pass  # Expected to fail
+        with pytest.raises(ValueError, match="No valid images found"):
+            dataset.load_dataset("nonexistent_dir")
 
 
 class TestUtils:
     """Test cases for utility functions."""
     
-    def test_validate_image_file_not_found(self):
-        """Test image validation with non-existent file."""
-        from inerb.utils import validate_image_file
+    def test_validate_image_rejects_missing_image(self):
+        """Test image validation rejects a missing image."""
+        from ineb.utils import validate_image
         
-        is_valid, msg = validate_image_file("nonexistent.jpg")
+        is_valid, msg = validate_image(None)
         assert not is_valid
-        assert "not found" in msg.lower()
+        assert "none" in msg.lower()
     
-    def test_check_model_exists(self):
-        """Test model existence check."""
-        from inerb.utils import check_model_exists
+    def test_validate_image_rejects_small_images(self):
+        """Test image validation rejects dimensions below the documented minimum."""
+        from ineb.utils import validate_image
         
-        # Should return False for non-existent model
-        result = check_model_exists("nonexistent_model.pkl")
-        assert result is False
+        is_valid, message = validate_image(np.zeros((50, 50, 3), dtype=np.uint8))
+        assert not is_valid
+        assert "too small" in message.lower()
     
     def test_format_prediction_result(self):
         """Test prediction result formatting."""
-        from inerb.utils import format_prediction_result
+        from ineb.utils import format_prediction_result
         
         result = format_prediction_result(
             prediction="drunk",

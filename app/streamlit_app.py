@@ -4,16 +4,21 @@ INEB - Drunk/Sober Detection Web Application
 
 import os
 import sys
+from io import BytesIO
 
-# Get the absolute path of the current script's directory
-current_dir = os.path.dirname(os.path.abspath(__file__))
-# Move up one level to the project root, then into 'src'
-src_path = os.path.join(os.path.dirname(current_dir), 'src')
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(APP_DIR)
+SRC_DIR = os.path.join(PROJECT_DIR, "src")
+DATA_DIR = os.path.join(PROJECT_DIR, "data")
+MODEL_PATH = os.path.join(PROJECT_DIR, "models", "detection_model.pkl")
 
-if src_path not in sys.path:
-    sys.path.insert(0, src_path)
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
 
 import streamlit as st
+
+st.set_page_config(page_title="INEB - Facial Feature Demo", page_icon="🧠", layout="wide")
+
 import cv2
 import numpy as np
 from PIL import Image
@@ -22,8 +27,6 @@ import matplotlib.pyplot as plt
 
 from ineb import features, model
 from ineb.features import visualize_landmarks, get_landmarks
-
-MODEL_PATH = "models/detection_model.pkl"
 
 # Professional color palette - Deep Navy Blue
 NAVY_DARK = "#0d1b2a"
@@ -276,14 +279,10 @@ st.markdown(f"""
 </style>
 """, unsafe_allow_html=True)
 
-st.set_page_config(page_title="INEB - Drunk/Sober Detection", page_icon="🧠", layout="wide")
 
-
-def load_model_func():
-    try:
-        return model.load_model(MODEL_PATH)
-    except:
-        return None
+@st.cache_resource
+def load_model_func(model_path, modified_at):
+    return model.load_model(model_path)
 
 
 def load_image(uploaded_file):
@@ -293,29 +292,53 @@ def load_image(uploaded_file):
     img_array = np.frombuffer(file_bytes, np.uint8)
     img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
     if img is None:
-        import io
-        from PIL import Image
-        pil_img = Image.open(io.BytesIO(file_bytes))
-        img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+        with Image.open(BytesIO(file_bytes)) as pil_img:
+            img = cv2.cvtColor(np.array(pil_img.convert("RGB")), cv2.COLOR_RGB2BGR)
     return img
 
 
-def process_image(uploaded_file):
-    img = load_image(uploaded_file)
-    if img is None:
-        return None, "Could not decode image"
+def process_image(uploaded_file, detector):
     try:
-        extracted_features = features.extract_features(img)
+        img = load_image(uploaded_file)
+        if img is None:
+            return None, "Could not decode image"
+        landmarks = get_landmarks(img)
+        if landmarks is None:
+            return None, "No face detected"
+        extracted_features = features.extract_features(img, landmarks=landmarks)
         if extracted_features is None:
             return None, "No face detected"
-        detector = load_model_func()
-        if detector is None:
-            return None, "Model not found"
         result = detector.predict_with_details(extracted_features)
-        feature_details = features.extract_features_with_details(img)
-        return {"result": result, "features": feature_details, "image": img}, None
+        feature_details = dict(zip(features.get_feature_names(), extracted_features))
+        return {
+            "result": result,
+            "features": feature_details,
+            "image": img,
+            "landmarks": landmarks,
+        }, None
     except Exception as e:
         return None, f"Error: {str(e)}"
+
+
+def display_prediction_result(result):
+    prediction = result["prediction"]
+    confidence = result["confidence"]
+    card_class = "pred-drunk" if prediction == "drunk" else "pred-sober"
+    st.markdown(
+        f"""
+        <div class="{card_class}">
+            <h2 style="margin:0; font-size:36px;">{prediction.upper()}</h2>
+            <p style="font-size:20px; margin-top:10px;">Confidence: {confidence:.1%}</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    probabilities = result["probabilities"]
+    for label in ("sober", "drunk"):
+        st.markdown(f"**{label.title()} probability:**")
+        st.progress(probabilities[label])
+        st.caption(f"{probabilities[label]:.1%}")
 
 
 def display_prediction_card(result, features_data, image, title="Image"):
@@ -323,43 +346,36 @@ def display_prediction_card(result, features_data, image, title="Image"):
     col1, col2 = st.columns([1, 1])
     with col1:
         st.markdown(f'<div class="glass-card"><h3 style="margin:0; color:white !important;">{title}</h3></div>', unsafe_allow_html=True)
-        st.image(image_rgb, width='stretch')
+        st.image(image_rgb, width="stretch", caption=f"{title} uploaded face image.")
     with col2:
         st.markdown(f'<div class="glass-card"><h3 style="margin:0; color:white !important;">Prediction Results</h3></div>', unsafe_allow_html=True)
-        prediction = result["prediction"]
-        confidence = result["confidence"]
-        
-        # Animated prediction box
-        if prediction == "drunk":
-            st.markdown(f"""
-            <div class="pred-drunk">
-                <h2 style="margin:0; font-size:36px;">DRUNK</h2>
-                <p style="font-size:20px; margin-top:10px;">Confidence: {confidence*100:.1f}%</p>
-            </div>
-            """, unsafe_allow_html=True)
-        else:
-            st.markdown(f"""
-            <div class="pred-sober">
-                <h2 style="margin:0; font-size:36px;">SOBER</h2>
-                <p style="font-size:20px; margin-top:10px;">Confidence: {confidence*100:.1f}%</p>
-            </div>
-            """, unsafe_allow_html=True)
-        
-        # Progress bars
-        probs = result["probabilities"]
-        st.markdown('<div class="glass-card-dark">', unsafe_allow_html=True)
-        st.markdown("**Sober:**")
-        st.progress(probs["sober"])
-        st.markdown(f"_{probs['sober']*100:.1f}%_")
-        st.markdown("**Drunk:**")
-        st.progress(probs["drunk"])
-        st.markdown(f"_{probs['drunk']*100:.1f}%_")
-        
+        display_prediction_result(result)
         if features_data:
             st.markdown("### Features")
             for name, value in features_data.items():
                 st.metric(name.replace("_", " ").title(), f"{value:.4f}")
-        st.markdown('</div>', unsafe_allow_html=True)
+
+
+def display_comparison_card(result, image, landmarks, title):
+    image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    st.markdown(
+        f'<div class="glass-card"><h3 style="margin:0;">{title}</h3></div>',
+        unsafe_allow_html=True,
+    )
+    st.image(image_rgb, width="stretch", caption=f"{title} uploaded face.")
+    if landmarks:
+        visualized = visualize_landmarks(image.copy(), landmarks)
+        visualized_rgb = cv2.cvtColor(visualized, cv2.COLOR_BGR2RGB)
+        st.markdown(
+            '<div class="glass-card"><h4 style="margin:0;">Facial Landmarks</h4></div>',
+            unsafe_allow_html=True,
+        )
+        st.image(
+            visualized_rgb,
+            width="stretch",
+            caption=f"Detected facial landmarks over {title}.",
+        )
+    display_prediction_result(result)
 
 
 def show_how_it_works():
@@ -389,7 +405,7 @@ def show_how_it_works():
         <div class="step-card">
             <h3>3</h3>
             <h4>Feature Extract</h4>
-            <p>5 key features</p>
+            <p>10 key features</p>
         </div>
         """, unsafe_allow_html=True)
     with col4:
@@ -405,33 +421,31 @@ def show_how_it_works():
     
     # Feature extraction details - single column with expanders
     st.markdown('<div class="glass-card"><h3 style="margin:0;">Feature Extraction</h3></div>', unsafe_allow_html=True)
-    st.markdown("Our system extracts 5 key facial features that indicate intoxication:")
+    st.markdown(
+        "The model uses 10 experimental image features. None is a validated measure "
+        "of intoxication; values are affected by pose, lighting, and image quality."
+    )
     
     features_info = [
-        ("Eye Aspect Ratio (EAR)", 
-         "Measures eye openness. Lower values indicate drowsiness or fatigue.",
-         "Range: 0.0 - 0.35"),
-        ("Cheek Redness", 
-         "Detects facial flushing. Alcohol causes blood vessels to dilate.",
-         "Range: 0.0 - 0.1"),
-        ("Mouth Opening", 
-         "Measures vertical distance between lips. Indicates jaw relaxation.",
-         "Range: 0 - 50 pixels"),
-        ("Eye Circularity", 
-         "Analyzes how round the eye opening is. Lower values indicate drooping.",
-         "Range: 0.0 - 0.5"),
-        ("Lip Line Curvature", 
-         "Measures the curvature of lip position. Indicates muscle relaxation.",
-         "Range: 0 - 30 pixels")
+        ("Eye Aspect Ratio (EAR)", "Ratio of vertical to horizontal eye landmarks."),
+        ("Cheek Redness", "Red-hue pixel ratio across the image; lighting and skin tone affect it."),
+        ("Mouth Opening", "Vertical mouth opening normalized by eye distance."),
+        ("Eye Circularity", "Ratio of vertical to horizontal eye landmarks."),
+        ("Lip Line Curvature", "Lip-center offset normalized by eye distance."),
+        ("Facial Symmetry Score", "Difference between selected left/right mouth and eye landmarks."),
+        ("Sclera Redness Score", "Red-hue pixel ratio inside approximate eye landmark regions."),
+        ("Glossiness Score", "Bright-pixel ratio in an approximate forehead-and-cheek region."),
+        ("Cheek Puffiness Score", "Ratio of cheek landmark width to forehead-to-chin distance."),
+        ("Eye Opening Score", "Average vertical-to-horizontal ratio across both eyes.")
     ]
     
-    for i, (name, desc, range_val) in enumerate(features_info, 1):
+    for i, (name, desc) in enumerate(features_info, 1):
         with st.expander(f"{i}. {name}", expanded=False):
             st.markdown(f"""
             <div class="glass-card-dark">
                 <h4>{name}</h4>
                 <p>{desc}</p>
-                <p><strong>Typical Range:</strong> {range_val}</p>
+                <p>Experimental image measurement only; not a clinical or impairment indicator.</p>
             </div>
             """, unsafe_allow_html=True)
     
@@ -439,7 +453,7 @@ def show_how_it_works():
     st.markdown(f"""
     <div class="glass-card">
         <h3>Model: Random Forest Classifier</h3>
-        <p>Trained on images from drunk and sober individuals.</p>
+        <p>Trained on image-level class labels; not independently or clinically validated.</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -450,8 +464,8 @@ def show_about():
     
     st.markdown(f"""
     <div class="glass-card-dark">
-        <h2>INEB - Facial Intoxication Detection</h2>
-        <p>A machine learning application that uses facial feature analysis.</p>
+        <h2>INEB - Experimental Facial Feature Demo</h2>
+        <p>An educational image-classification demo using experimental facial features.</p>
     </div>
     """, unsafe_allow_html=True)
     
@@ -468,20 +482,11 @@ def show_about():
     
     st.markdown("---")
     
-    # Use Cases
-    st.markdown('<div class="glass-card"><h3>Use Cases</h3></div>', unsafe_allow_html=True)
-    
-    use_cases = [
-        ("Gated Communities", "Screen delivery personnel and visitors"),
-        ("Factories", "Check employees before machinery"),
-        ("Healthcare", "Verify medical staff fitness"),
-        ("Transportation", "Screen drivers before vehicles"),
-        ("Security", "Verify alertness of security personnel")
-    ]
-    
-    for title, desc in use_cases:
-        with st.expander(title):
-            st.markdown(f"**{title}**: {desc}")
+    st.markdown('<div class="glass-card"><h3>Intended use</h3></div>', unsafe_allow_html=True)
+    st.info(
+        "For software and machine-learning education only. Do not use the output "
+        "to assess a real person's impairment or fitness for any activity."
+    )
     
     st.markdown("---")
     
@@ -501,9 +506,30 @@ def show_about():
     st.caption("INEB v1.0.0")
 
 
+def show_training_prompt(message):
+    st.error(message)
+    if st.button("Train or retrain model"):
+        try:
+            with st.spinner("Extracting features and training the model..."):
+                result = model.train_model(data_dir=DATA_DIR, model_path=MODEL_PATH)
+            st.success(
+                "Training complete. Held-out balanced accuracy: "
+                f"{result['balanced_accuracy']:.1%} "
+                f"({result['n_test']} test images)."
+            )
+            load_model_func.clear()
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Training failed: {exc}")
+
+
 def main():
     st.markdown('<div class="main-title">INEB</div>', unsafe_allow_html=True)
-    st.markdown('<p style="text-align:center; color:#778da9; font-size:18px;">Facial Intoxication Detection System</p>', unsafe_allow_html=True)
+    st.markdown('<p style="text-align:center; color:#778da9; font-size:18px;">Experimental facial feature classification</p>', unsafe_allow_html=True)
+    st.warning(
+        "Experimental image classification only—not an intoxication test. "
+        "Never use these predictions for decisions about a person."
+    )
     st.markdown("---")
     
     # Create tabs
@@ -514,7 +540,7 @@ def main():
         st.sidebar.markdown("""
         <div class="sidebar-box">
             <h3 style="margin:0;">About</h3>
-            <p>INEB detects drunk/sober status from facial features using machine learning.</p>
+            <p>INEB produces experimental drunk/sober class estimates from image features.</p>
         </div>
         """, unsafe_allow_html=True)
         
@@ -533,25 +559,21 @@ def main():
         
         st.sidebar.markdown("""
         <div class="sidebar-box">
-            <h4 style="margin:0;">Use Cases</h4>
-            <p><strong>Gated Communities</strong><br>Screen delivery personnel</p>
-            <p><strong>Factories</strong><br>Check employees</p>
-            <p><strong>Healthcare</strong><br>Verify staff fitness</p>
-            <p><strong>Transportation</strong><br>Screen drivers</p>
-            <p><strong>Security</strong><br>Night shift verification</p>
+            <h4 style="margin:0;">Important</h4>
+            <p>Do not use this demo to assess, screen, or make decisions about people.</p>
         </div>
         """, unsafe_allow_html=True)
         
         if not os.path.exists(MODEL_PATH):
-            st.error("Model not found! Please train first.")
-            if st.button("Train Model"):
-                try:
-                    with st.spinner("Training..."):
-                        result = model.train_model(data_dir="../data", model_path=MODEL_PATH)
-                    st.success(f"Done! Accuracy: {result['accuracy']*100:.1f}%")
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"Error: {str(e)}")
+            show_training_prompt(
+                f"Model not found at {MODEL_PATH}. Train a model to continue."
+            )
+            return
+
+        try:
+            detector = load_model_func(MODEL_PATH, os.path.getmtime(MODEL_PATH))
+        except Exception as exc:
+            show_training_prompt(f"Model cannot be used: {exc}")
             return
         
         st.markdown('<div class="glass-card"><h2 style="margin:0;">Upload Face Images</h2></div>', unsafe_allow_html=True)
@@ -565,11 +587,11 @@ def main():
         
         results = []
         if uploaded_file1:
-            result1, error1 = process_image(uploaded_file1)
+            result1, error1 = process_image(uploaded_file1, detector)
             if error1: st.error(f"Image 1: {error1}")
             elif result1: results.append(("Image 1", result1))
         if uploaded_file2:
-            result2, error2 = process_image(uploaded_file2)
+            result2, error2 = process_image(uploaded_file2, detector)
             if error2: st.error(f"Image 2: {error2}")
             elif result2: results.append(("Image 2", result2))
         
@@ -578,66 +600,24 @@ def main():
             
             # Show both images side by side with their results
             if len(results) == 2:
-                # Both images uploaded - show side by side
                 col1, col2 = st.columns(2)
-                
-                # Image 1
                 with col1:
-                    st.markdown('<div class="glass-card"><h3 style="margin:0;">Image 1</h3></div>', unsafe_allow_html=True)
-                    img1_rgb = cv2.cvtColor(results[0][1]["image"], cv2.COLOR_BGR2RGB)
-                    st.image(img1_rgb, width='stretch')
-                    
-                    # Show facial landmarks visualization
-                    landmarks1 = get_landmarks(results[0][1]["image"])
-                    if landmarks1:
-                        vis_img1 = visualize_landmarks(results[0][1]["image"].copy(), landmarks1)
-                        vis_img1_rgb = cv2.cvtColor(vis_img1, cv2.COLOR_BGR2RGB)
-                        st.markdown('<div class="glass-card"><h4 style="margin:0;">Facial Landmarks</h4></div>', unsafe_allow_html=True)
-                        st.image(vis_img1_rgb, width='stretch')
-                    
-                    # Prediction for Image 1
-                    result1 = results[0][1]["result"]
-                    prediction1 = result1["prediction"]
-                    confidence1 = result1["confidence"]
-                    
-                    if prediction1 == "drunk":
-                        st.markdown(f'<div class="pred-drunk"><h2 style="margin:0;">DRUNK</h2><p>{confidence1*100:.1f}%</p></div>', unsafe_allow_html=True)
-                    else:
-                        st.markdown(f'<div class="pred-sober"><h2 style="margin:0;">SOBER</h2><p>{confidence1*100:.1f}%</p></div>', unsafe_allow_html=True)
-                    
-                    probs1 = result1["probabilities"]
-                    st.progress(probs1["sober"])
-                    st.markdown(f'Sober: {probs1["sober"]*100:.1f}% | Drunk: {probs1["drunk"]*100:.1f}%')
-                
-                # Image 2
+                    title, image_result = results[0]
+                    display_comparison_card(
+                        image_result["result"],
+                        image_result["image"],
+                        image_result["landmarks"],
+                        title,
+                    )
                 with col2:
-                    st.markdown('<div class="glass-card"><h3 style="margin:0;">Image 2</h3></div>', unsafe_allow_html=True)
-                    img2_rgb = cv2.cvtColor(results[1][1]["image"], cv2.COLOR_BGR2RGB)
-                    st.image(img2_rgb, width='stretch')
-                    
-                    # Show facial landmarks visualization
-                    landmarks2 = get_landmarks(results[1][1]["image"])
-                    if landmarks2:
-                        vis_img2 = visualize_landmarks(results[1][1]["image"].copy(), landmarks2)
-                        vis_img2_rgb = cv2.cvtColor(vis_img2, cv2.COLOR_BGR2RGB)
-                        st.markdown('<div class="glass-card"><h4 style="margin:0;">Facial Landmarks</h4></div>', unsafe_allow_html=True)
-                        st.image(vis_img2_rgb, width='stretch')
-                    
-                    # Prediction for Image 2
-                    result2 = results[1][1]["result"]
-                    prediction2 = result2["prediction"]
-                    confidence2 = result2["confidence"]
-                    
-                    if prediction2 == "drunk":
-                        st.markdown(f'<div class="pred-drunk"><h2 style="margin:0;">DRUNK</h2><p>{confidence2*100:.1f}%</p></div>', unsafe_allow_html=True)
-                    else:
-                        st.markdown(f'<div class="pred-sober"><h2 style="margin:0;">SOBER</h2><p>{confidence2*100:.1f}%</p></div>', unsafe_allow_html=True)
-                    
-                    probs2 = result2["probabilities"]
-                    st.progress(probs2["sober"])
-                    st.markdown(f'Sober: {probs2["sober"]*100:.1f}% | Drunk: {probs2["drunk"]*100:.1f}%')
+                    title, image_result = results[1]
+                    display_comparison_card(
+                        image_result["result"],
+                        image_result["image"],
+                        image_result["landmarks"],
+                        title,
+                    )
             else:
-                # Only one image - show normally
                 for title, r in results:
                     display_prediction_card(r["result"], r["features"], r["image"], title)
             
@@ -659,16 +639,29 @@ def main():
                         "Change %": [((feat2[k] - feat1[k]) / feat1[k] * 100) if feat1[k] != 0 else 0 for k in feat1.keys()]
                     })
                     
+                    st.caption("Feature values and percent changes between the two uploaded images.")
                     st.dataframe(
                         df.style.background_gradient(subset=["Change %"], cmap="Blues")
                         .format({"Image 1": "{:.4f}", "Image 2": "{:.4f}", "Change": "{:+.4f}", "Change %": "{:+.1f}%"}),
-                        use_container_width=True
+                        width="stretch",
                     )
                     
                     # Bar chart
                     st.markdown("### Feature Chart")
                     fig, ax = plt.subplots(figsize=(10, 4))
-                    short_names = ["EAR", "Cheek Red", "Mouth Open", "Eye Circ", "Lip Curve"]
+                    label_names = {
+                        "eye_aspect_ratio": "EAR",
+                        "cheek_redness": "Cheek red",
+                        "mouth_opening": "Mouth open",
+                        "eye_circularity": "Eye shape",
+                        "lip_line_curvature": "Lip curve",
+                        "facial_symmetry_score": "Symmetry",
+                        "sclera_redness_score": "Eye redness",
+                        "glossiness_score": "Gloss",
+                        "cheek_puffiness_score": "Cheek size",
+                        "eye_opening_score": "Eye opening",
+                    }
+                    short_names = [label_names.get(name, name) for name in feat1]
                     x = np.arange(len(short_names))
                     width = 0.35
                     
@@ -678,12 +671,14 @@ def main():
                     ax.set_ylabel('Value', color='white')
                     ax.set_title('Feature Comparison', color='white')
                     ax.set_xticks(x)
-                    ax.set_xticklabels(short_names, rotation=0, color='white')
+                    ax.set_xticklabels(short_names, rotation=35, ha="right", color="white")
                     ax.legend()
                     ax.grid(axis='y', alpha=0.3)
                     ax.set_facecolor('#1b263b')
                     fig.patch.set_facecolor('#1b263b')
+                    st.caption("Side-by-side comparison of all extracted features for both images.")
                     st.pyplot(fig)
+                    plt.close(fig)
                     
                     # Summary
                     st.markdown('<div class="glass-card"><h3 style="margin:0;">Summary</h3></div>', unsafe_allow_html=True)

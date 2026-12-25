@@ -44,7 +44,6 @@ env/
 
 # Jupyter
 .ipynb_checkpoints
-*.ipynb
 
 # OS
 .DS_Store
@@ -52,6 +51,7 @@ Thumbs.db
 
 # Logs
 *.log
+.pytest_cache/
 
 # Streamlit
-.streamlit/
+.streamlit/secrets.toml

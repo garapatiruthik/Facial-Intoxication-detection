@@ -30,7 +30,7 @@ def load_dataset(
         
     Returns:
         Tuple of (features, labels) arrays.
-        features: Array of shape (n_samples, 5).
+        features: Array of shape (n_samples, 10).
         labels: Array of shape (n_samples,), where 1=drunk, 0=sober.
     """
     X, y = [], []
@@ -38,7 +38,7 @@ def load_dataset(
     # Load drunk images (label = 1)
     drunk_path = os.path.join(data_dir, drunk_dir)
     for ext in ["*.jpg", "*.jpeg", "*.png"]:
-        for path in glob.glob(os.path.join(drunk_path, ext)):
+        for path in sorted(glob.glob(os.path.join(drunk_path, ext))):
             img = cv2.imread(path)
             if img is not None:
                 features = extract_features(img)
@@ -49,7 +49,7 @@ def load_dataset(
     # Load sober images (label = 0)
     sober_path = os.path.join(data_dir, sober_dir)
     for ext in ["*.jpg", "*.jpeg", "*.png"]:
-        for path in glob.glob(os.path.join(sober_path, ext)):
+        for path in sorted(glob.glob(os.path.join(sober_path, ext))):
             img = cv2.imread(path)
             if img is not None:
                 features = extract_features(img)
@@ -81,7 +81,7 @@ def load_images_from_directory(directory: str) -> List[Tuple[str, np.ndarray]]:
         return images
     
     for ext in ["*.jpg", "*.jpeg", "*.png"]:
-        for path in glob.glob(os.path.join(directory, ext)):
+        for path in sorted(glob.glob(os.path.join(directory, ext))):
             img = cv2.imread(path)
             if img is not None:
                 images.append((path, img))
@@ -112,7 +112,7 @@ def extract_all_features(
     # Process drunk images
     drunk_path = os.path.join(data_dir, drunk_dir)
     for ext in ["*.jpg", "*.jpeg", "*.png"]:
-        for path in glob.glob(os.path.join(drunk_path, ext)):
+        for path in sorted(glob.glob(os.path.join(drunk_path, ext))):
             img = cv2.imread(path)
             if img is not None:
                 features = extract_features(img)
@@ -124,7 +124,7 @@ def extract_all_features(
     # Process sober images
     sober_path = os.path.join(data_dir, sober_dir)
     for ext in ["*.jpg", "*.jpeg", "*.png"]:
-        for path in glob.glob(os.path.join(sober_path, ext)):
+        for path in sorted(glob.glob(os.path.join(sober_path, ext))):
             img = cv2.imread(path)
             if img is not None:
                 features = extract_features(img)
